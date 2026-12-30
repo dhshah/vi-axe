@@ -1,14 +1,17 @@
 name: release-vi-axe
 
 on:
+  schedule:
+    - cron: "0 14 * * 1" # Mondays 14:00 UTC
   workflow_dispatch:
     inputs:
       versionBump:
         description: "Semantic version segment to increment"
         required: false
-        default: patch
+        default: auto
         type: choice
         options:
+          - auto
           - major
           - minor
           - patch
@@ -50,11 +53,22 @@ jobs:
         if: steps.check.outputs.has-commits == 'true'
         id: version
         env:
-          VERSION_BUMP: ${{ inputs.versionBump }}
+          VERSION_BUMP: ${{ inputs.versionBump || 'auto' }}
+          LATEST_TAG: ${{ steps.check.outputs.latest-tag }}
         run: |
+          if [ "$VERSION_BUMP" = "auto" ]; then
+            RANGE="${LATEST_TAG:+$LATEST_TAG..}HEAD"
+            if git log "$RANGE" --format=%s -- packages/vi-axe/ | grep -qE '^[a-z]+(\([^)]*\))?!:'; then
+              VERSION_BUMP=major
+            elif [ -n "$(git log "$RANGE" --format= --name-only -- packages/vi-axe/src ':!packages/vi-axe/src/__tests__')" ]; then
+              VERSION_BUMP=minor
+            else
+              VERSION_BUMP=patch
+            fi
+          fi
           CURRENT=$(node -p "require('./packages/vi-axe/package.json').version")
           IFS='.' read -r MAJOR MINOR PATCH <<< "$CURRENT"
-          case "${VERSION_BUMP:-patch}" in
+          case "$VERSION_BUMP" in
             major) NEW="$((MAJOR + 1)).0.0" ;;
             minor) NEW="$MAJOR.$((MINOR + 1)).0" ;;
             patch) NEW="$MAJOR.$MINOR.$((PATCH + 1))" ;;
