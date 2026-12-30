@@ -122,7 +122,12 @@ jobs:
           # GITHUB_TOKEN events don't trigger workflows, so start CI and publish explicitly
           gh workflow run ci-checks.yml --ref "$BRANCH"
           gh workflow run ci-vi-axe.yml --ref "$BRANCH"
-          sleep 60
-          gh pr checks "$BRANCH" --required --watch --fail-fast
+          SHA=$(git rev-parse HEAD)
+          for wf in ci-checks.yml ci-vi-axe.yml; do
+            until RUN_ID=$(gh run list --workflow "$wf" --commit "$SHA" --event workflow_dispatch --limit 1 --json databaseId -q '.[].databaseId') && [ -n "$RUN_ID" ]; do
+              sleep 5
+            done
+            gh run watch "$RUN_ID" --exit-status
+          done
           gh pr merge "$BRANCH" --squash
           gh workflow run publish-vi-axe.yml --ref main
