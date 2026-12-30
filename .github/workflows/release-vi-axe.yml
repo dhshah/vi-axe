@@ -18,19 +18,17 @@ on:
 
 permissions:
   contents: write # push branch and create tags
-  pull-requests: write # create pull requests
-  id-token: write # npm trusted publisher (OIDC provenance)
+  pull-requests: write # create and merge pull requests
+  actions: write # start CI and publish workflows
+  checks: read # wait for CI
 
 jobs:
   release-vi-axe:
     runs-on: ubuntu-latest
     steps:
-      # Use a PAT (RELEASE_WORKFLOW_TOKEN) so push/PR events trigger CI; the default
-      # GITHUB_TOKEN does not. Add the secret under Settings → Secrets and variables → Actions.
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0 # full history needed for git log since last tag
-          token: ${{ secrets.RELEASE_WORKFLOW_TOKEN }}
 
       - name: Check for unreleased commits
         id: check
@@ -103,7 +101,7 @@ jobs:
       - name: Create release PR
         if: steps.check.outputs.has-commits == 'true'
         env:
-          GH_TOKEN: ${{ secrets.RELEASE_WORKFLOW_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
@@ -121,5 +119,10 @@ jobs:
               --base main \
               --head "$BRANCH"
           fi
-          # Enable auto-merge if the repo has it turned on
-          gh pr merge "$BRANCH" --auto --squash || true
+          # GITHUB_TOKEN events don't trigger workflows, so start CI and publish explicitly
+          gh workflow run ci-checks.yml --ref "$BRANCH"
+          gh workflow run ci-vi-axe.yml --ref "$BRANCH"
+          sleep 60
+          gh pr checks "$BRANCH" --required --watch --fail-fast
+          gh pr merge "$BRANCH" --squash
+          gh workflow run publish-vi-axe.yml --ref main
